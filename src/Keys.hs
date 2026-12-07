@@ -135,7 +135,8 @@ generateKeyId = KeyId . TokenComponent <$> randomToken 16
 generateSecret :: IO Secret
 generateSecret = Secret <$> randomToken 40
 
-operatorKeyCreation :: Map.Map KeyId KeyRecord -> UserId -> KeyId -> Secret -> Either KeyRefusal (Map.Map KeyId KeyRecord)
+operatorKeyCreation
+  :: Map.Map KeyId KeyRecord -> UserId -> KeyId -> Secret -> Either KeyRefusal (Map.Map KeyId KeyRecord)
 operatorKeyCreation keys owner keyId secret@(Secret secretText)
   | Map.member keyId keys = Left KeyIdInUse
   | Text.length secretText /= 40 || isLeft (tokenPart secretText) = Left MalformedSecret

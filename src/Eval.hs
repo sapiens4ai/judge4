@@ -73,7 +73,8 @@ caseUpload = undefined
 matcherRecords :: Manager -> Secret -> Config -> Prompt -> WrittenMechanism -> Finding -> IO MatcherCall
 matcherRecords = undefined
 
-runCase :: Manager -> Secret -> Config -> Prompt -> Prompt -> FilePath -> BenchmarkCase -> IO (Either EvalRefusal CaseRun)
+runCase
+  :: Manager -> Secret -> Config -> Prompt -> Prompt -> FilePath -> BenchmarkCase -> IO (Either EvalRefusal CaseRun)
 runCase = undefined
 
 bugMechanismFound :: CaseRun -> Bool

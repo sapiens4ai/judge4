@@ -9,8 +9,14 @@ import Data.Aeson.Types (object, withObject, (.:), (.=))
 import qualified Data.Aeson.Key as Key
 import Data.Text (Text)
 import GHC.Generics (Generic)
-import Input (SourceIndex)
-import Patch (LineNumber, Path, PatchFile)
+import Config (LineCount (..))
+import Data.Either (lefts, rights)
+import Data.List (genericLength)
+import Input (SourceIndex, TextFile (..), changedFiles, textFiles)
+import Patch
+  ( Change (..), LineNumber (..), Path, PatchBody (..), PatchFile (..), changeNewPath, linkChange, patchFileChangedLines
+  , removedLine
+  )
 
 newtype Title = Title Text deriving (Eq, Show) deriving newtype (FromJSON, ToJSON)
 
@@ -69,7 +75,8 @@ instance ToJSON Lines where
   toJSON range = object [Key.fromString "start" .= range.startLine, Key.fromString "end" .= range.endLine]
 
 instance FromJSON Lines where
-  parseJSON = withObject "lines" $ \fields -> Lines <$> fields .: Key.fromString "start" <*> fields .: Key.fromString "end"
+  parseJSON = withObject "lines" $ \fields ->
+    Lines <$> fields .: Key.fromString "start" <*> fields .: Key.fromString "end"
 
 instance ToJSON Reference where toJSON = genericToJSON wire
 instance FromJSON Reference where parseJSON = genericParseJSON wire
@@ -87,25 +94,60 @@ instance ToJSON Report where toJSON = genericToJSON wire
 instance FromJSON Report where parseJSON = genericParseJSON wire
 
 findingReference :: Finding -> Reference
-findingReference = undefined
+findingReference finding = Reference finding.file finding.lines
+
+deletedAt :: SourceIndex -> Path -> [PatchFile]
+deletedAt index path = [file | file <- changedFiles index, not (linkChange file), file.change == Delete path]
 
 referenceFile :: SourceIndex -> Path -> Bool
-referenceFile = undefined
+referenceFile index path = any ((== path) . (.path)) (textFiles index) || not (null (deletedAt index path))
 
 validReference :: SourceIndex -> Reference -> Either DropReason Reference
-validReference = undefined
+validReference index reference
+  | not (referenceFile index reference.file) = Left InvalidFile
+  | ordered && (surviving || deleted) = Right reference
+  | otherwise = Left InvalidRange
+  where
+    Lines start end = reference.lines
+    ordered = LineNumber 0 < start && start <= end
+    LineNumber endNumber = end
+    surviving = any (\text -> text.path == reference.file && endNumber <= genericLength text.lines) (textFiles index)
+    LineNumber startNumber = start
+    removedRange file = all (removedLine file . LineNumber) [startNumber .. endNumber]
+    deleted = any removedRange (deletedAt index reference.file)
 
 validFinding :: SourceIndex -> Finding -> Either DroppedFinding Finding
-validFinding = undefined
+validFinding index finding = case invalid of
+  (reference, reason) : _ -> Left (DroppedFinding finding reference reason)
+  [] -> Right finding
+  where
+    references = findingReference finding : finding.evidence.references
+    invalid = [(reference, reason) | reference <- references, Left reason <- [validReference index reference]]
 
 serverPartition :: SourceIndex -> [Finding] -> ([Finding], [DroppedFinding])
-serverPartition = undefined
+serverPartition index candidates = (rights checked, lefts checked)
+  where
+    checked = map (validFinding index) candidates
 
 reviewsFile :: SourceIndex -> PatchFile -> Bool
-reviewsFile = undefined
+reviewsFile index file = not (linkChange file) && file.body /= Binary && textImage && not modeOnly
+  where
+    modeOnly = file.change == Modify file.gitNewPath && file.body == HeadersOnly
+    textImage = maybe True (\path -> any ((== path) . (.path)) (textFiles index)) (changeNewPath file.change)
 
 nothingToReview :: SourceIndex -> Bool
-nothingToReview = undefined
+nothingToReview index = all untouched (filter (reviewsFile index) (changedFiles index))
+  where
+    untouched file = patchFileChangedLines file == LineCount 0 && not (isRename file.change)
+    isRename change = case change of
+      Rename _ _ -> True
+      _ -> False
 
 completedOutcome :: SourceIndex -> [Finding] -> Report
-completedOutcome = undefined
+completedOutcome index candidates = Report kept dropped outcome
+  where
+    (kept, dropped) = serverPartition index candidates
+    outcome
+      | not (null kept) = RequestChanges
+      | nothingToReview index = NothingToReview
+      | otherwise = Approve

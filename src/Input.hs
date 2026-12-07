@@ -131,14 +131,17 @@ archiveEntries config compressed
     Bytes unpacked = positiveValue config.unpackedBytes
     FileCount files = positiveValue config.archiveFiles
     tarBudget = unpacked + 4096 * files + 1048576
-    addEntry entry (Decoded later) = Decoded (maybe later (: later) (archiveEntry entry))
+    addEntry entry (Decoded later) = Decoded (maybe later (: later) (archiveEntry entry >>= kept))
     addEntry _ failed = failed
+    kept entry@(Entry (Path text) _) = if Text.pack ".git" `elem` Text.splitOn slash text then Nothing else Just entry
 
 inflate :: Natural -> ByteString -> MultipartPart Lazy.ByteString
 inflate budget compressed = collect 0 [] chunks
   where
     chunks =
-      Zlib.foldDecompressStreamWithInput (\chunk rest -> Just chunk : rest) (\leftover -> [Nothing | not (Lazy.null leftover)])
+      Zlib.foldDecompressStreamWithInput
+        (\chunk rest -> Just chunk : rest)
+        (\leftover -> [Nothing | not (Lazy.null leftover)])
         (const [Nothing]) (Zlib.decompressST Zlib.gzipFormat Zlib.defaultDecompressParams) (Lazy.fromStrict compressed)
     collect _ collected [] = Decoded (Lazy.fromChunks (reverse collected))
     collect _ _ (Nothing : _) = Malformed
@@ -179,10 +182,13 @@ archiveSafe sourceEntries
     directoryOrAbsent parent = maybe True (== Directory) (Map.lookup parent kinds)
     ancestors (Path text) =
       let components = Text.splitOn slash text
-       in [Path (Text.intercalate slash prefix) | prefix <- drop 1 (inits components), length prefix < length components]
+       in [ Path (Text.intercalate slash prefix)
+          | prefix <- drop 1 (inits components), length prefix < length components
+          ]
 
 regularAt :: [Entry] -> Path -> Maybe FileBytes
-regularAt sourceEntries target = listToMaybe [bytes | Entry filePath (RegularFile bytes) <- sourceEntries, filePath == target]
+regularAt sourceEntries target =
+  listToMaybe [bytes | Entry filePath (RegularFile bytes) <- sourceEntries, filePath == target]
 
 patchImage :: [Entry] -> PatchFile -> Either InputRefusal ()
 patchImage sourceEntries file = case (changeOldPath file.change, changeNewPath file.change) of
@@ -212,7 +218,8 @@ validPatch sourceEntries files = do
   traverse_ (patchImage sourceEntries) checked
   where
     structure file =
-      first InvalidPatch (validHeaders file >> traverse_ validHunk (patchFileHunks file) >> validPositions (patchFileHunks file))
+      first InvalidPatch $
+        validHeaders file >> traverse_ validHunk (patchFileHunks file) >> validPositions (patchFileHunks file)
     checked = filter (not . uncheckedImage sourceEntries) files
     oldPaths = mapMaybe (changeOldPath . (.change)) files
     newPaths = mapMaybe (changeNewPath . (.change)) files

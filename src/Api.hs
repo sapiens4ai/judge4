@@ -3,12 +3,16 @@ module Api
   , operatorCommand, serve
   ) where
 
-import Config (Bytes (..), Config (..), DataDir, Host (..), InputConfig (..), ReviewCount (..), RuntimeConfig (..), nonblankValue, portNumber, positiveValue)
+import Config
+  ( Bytes (..), Config (..), DataDir, Host (..), InputConfig (..), ReviewCount (..), RuntimeConfig (..), nonblankValue
+  , portNumber, positiveValue
+  )
 import Control.Concurrent.Async (concurrently_, race_, replicateConcurrently_)
 import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
-import Control.Exception (IOException, try)
+import Control.Exception (IOException, SomeAsyncException, SomeException, fromException, throwIO, try)
 import Control.Monad (forever, mfilter, void)
 import Data.Aeson (encode, object, (.=))
+import Data.Foldable (traverse_)
 import qualified Data.Aeson.Key as Key
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as ByteString
@@ -26,12 +30,19 @@ import Network.HTTP.Client (Manager)
 import Network.HTTP.Client.TLS (newTlsManager)
 import Network.HTTP.Types (Method, Status, hAuthorization, hContentType, methodGet, methodPost)
 import qualified Network.HTTP.Types as Http
-import Network.Wai (Application, Request, getRequestBodyChunk, pathInfo, requestHeaders, requestMethod, responseLBS, setRequestBodyChunks)
+import Network.Wai
+  ( Application, Request, getRequestBodyChunk, pathInfo, requestHeaders, requestMethod, responseLBS
+  , setRequestBodyChunks
+  )
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setOnException, setPort)
-import Network.Wai.Parse (FileInfo (..), RequestParseException, defaultParseRequestBodyOptions, lbsBackEnd, parseRequestBodyEx)
+import Network.Wai.Parse
+  ( FileInfo (..), RequestParseException, defaultParseRequestBodyOptions, lbsBackEnd, parseRequestBodyEx
+  )
 import Report (Report)
 import Runtime (FailureCode (..), Prompt)
-import Storage (AnyReview (..), ClientErrorCode (..), EpochMillis (..), Metadata (..), Review (..), ReviewId (..), ReviewQueue)
+import Storage
+  ( AnyReview (..), ClientErrorCode (..), EpochMillis (..), Metadata (..), Review (..), ReviewId (..), ReviewQueue
+  )
 import qualified Storage
 import System.Posix.Signals (Handler (..), installHandler, sigTERM)
 import Worker (reviewUpload)
@@ -125,9 +136,11 @@ readSubmission config request = do
       if ByteString.null chunk || total > limit then pure (total, reverse chunks) else cappedBody total (chunk : chunks)
     multipartFiles chunks = do
       remaining <- newIORef chunks
-      let replay = atomicModifyIORef' remaining (\rest -> maybe ([], ByteString.empty) (\(chunk, later) -> (later, chunk)) (uncons rest))
+      let next rest = maybe ([], ByteString.empty) (\(chunk, later) -> (later, chunk)) (uncons rest)
+          replay = atomicModifyIORef' remaining next
       parsed <- try (parseRequestBodyEx defaultParseRequestBodyOptions lbsBackEnd (setRequestBodyChunks replay request))
-      pure (either (\(_ :: RequestParseException) -> []) (\(_, files) -> [(name, Lazy.toStrict info.fileContent) | (name, info) <- files]) parsed)
+      let contents (_, files) = [(name, Lazy.toStrict info.fileContent) | (name, info) <- files]
+      pure (either (\(_ :: RequestParseException) -> []) contents parsed)
 
 epochNow :: IO EpochMillis
 epochNow = EpochMillis . floor . (* 1000) <$> getPOSIXTime
@@ -186,8 +199,11 @@ requestContract :: Server -> Application
 requestContract server request respond = do
   keys <- Storage.readKeyFile (dataDirectory server)
   let header = AuthorizationHeader <$> lookup hAuthorization (requestHeaders request)
-  response <- either (const (pure (ErrorReply Unauthorized))) (\owner -> authorizedRoute server owner request) (requestIdentity keys header)
-  respond (responseLBS (responseStatus response) [(hContentType, Char8.pack "application/json")] (Lazy.fromStrict (encodeResponse response)))
+  response <- case requestIdentity keys header of
+    Left _ -> pure (ErrorReply Unauthorized)
+    Right owner -> authorizedRoute server owner request
+  let json = [(hContentType, Char8.pack "application/json")]
+  respond (responseLBS (responseStatus response) json (Lazy.fromStrict (encodeResponse response)))
 
 runWorker :: Server -> IO ()
 runWorker server = forever $ do
@@ -198,11 +214,12 @@ runWorker server = forever $ do
   outcome <- try $ do
     Storage.statusChange dataDir running
     upload <- Storage.readUpload dataDir running
-    result <- maybe (pure (Left UploadUnreadable)) (fmap snd . reviewUpload server.manager server.providerKey server.config server.reviewerPrompt) upload
+    let review = fmap snd . reviewUpload server.manager server.providerKey server.config server.reviewerPrompt
+    result <- maybe (pure (Left UploadUnreadable)) review upload
     ended <- epochNow
     either (Storage.statusChange dataDir . (\code -> Storage.failReview ended code running))
       (Storage.statusChange dataDir . (\report -> Storage.completeReview ended report running)) result
-  either (\(_ :: IOException) -> pure ()) pure outcome
+  either (traverse_ throwIO . (fromException :: SomeException -> Maybe SomeAsyncException)) pure outcome
 
 serve :: Config -> Secret -> Prompt -> IO ()
 serve config key prompt = do
@@ -214,6 +231,10 @@ serve config key prompt = do
   let server = Server {config, providerKey = key, reviewerPrompt = prompt, manager, queue}
       Host host = nonblankValue config.host
       ReviewCount workers = positiveValue config.runtime.concurrentReviews
-      settings = setHost (fromString (Text.unpack host)) (setPort (fromIntegral (portNumber config.port)) (setOnException (\_ _ -> pure ()) defaultSettings))
+      settings =
+        setHost (fromString (Text.unpack host)) . setPort (fromIntegral (portNumber config.port)) $
+          setOnException (\_ _ -> pure ()) defaultSettings
   race_ (takeMVar stop) $
-    concurrently_ (runSettings settings (requestContract server)) (replicateConcurrently_ (fromIntegral workers) (runWorker server))
+    concurrently_
+      (runSettings settings (requestContract server))
+      (replicateConcurrently_ (fromIntegral workers) (runWorker server))

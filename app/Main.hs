@@ -90,7 +90,8 @@ operatorResult promptDirectory config command = case command of
       (_, Left refusal) -> failure (show refusal)
       (Right secret, Right reviewerPrompt) -> do
         served <- try (serve config secret reviewerPrompt)
-        either (\(_ :: IOException) -> failure "the server cannot listen or use its data folder") (const (pure ExitSuccess)) served
+        let refused (_ :: IOException) = failure "the server cannot listen or use its data folder"
+        either refused (const (pure ExitSuccess)) served
   Evaluate -> do
     key <- loadProviderKey
     reviewer <- loadPrompt promptDirectory "reviewer.md"

@@ -177,7 +177,7 @@ Defaults (server config):
   Waiting reviews per user: 4; more answer 429.
 - Cost per review: $5.
 - Request: 25 MiB. Archive: 20 MiB compressed, 200 MiB unpacked, 10 000 files, 2 MiB per file.
-  Patch: 5 MiB.
+  Patch: 512 KiB.
 - Change: 3 000 changed lines, 100 changed files.
 - Model context at the start: 200 000 tokens; changed files that do not fit are left out of the
   start, named to the reviewer, and stay readable with the tools.

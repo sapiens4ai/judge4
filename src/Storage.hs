@@ -20,6 +20,7 @@ import qualified Data.ByteString as ByteString
 import qualified Data.ByteString.Builder as Builder
 import qualified Data.ByteString.Lazy as Lazy
 import Data.Either (isRight)
+import Control.Monad ((>=>))
 import Data.Foldable (traverse_)
 import qualified Data.Map.Strict as Map
 import Data.Maybe (fromMaybe)
@@ -98,7 +99,9 @@ instance ToJSON StoredKey
 instance FromJSON StoredKey
 
 newReviewId :: IO ReviewId
-newReviewId = ReviewId . Encoding.decodeLatin1 . Lazy.toStrict . Builder.toLazyByteString . Builder.byteStringHex <$> getEntropy 16
+newReviewId = ReviewId . hex <$> getEntropy 16
+  where
+    hex = Encoding.decodeLatin1 . Lazy.toStrict . Builder.toLazyByteString . Builder.byteStringHex
 
 startWorker :: EpochMillis -> Review 'Queued -> Review 'Running
 startWorker now (QueuedReview metadata) = RunningReview metadata {startedAtMs = Just now}
@@ -164,9 +167,10 @@ writeReview :: FilePath -> Review status -> IO ()
 writeReview folder review = case review of
   QueuedReview metadata -> publish metadata Queued
   RunningReview metadata -> publish metadata Running
-  CompletedReview metadata report -> durableWrite (folder </> "report.json") (encodeReport report) >> finish metadata Completed
-  FailedReview metadata code -> durableWrite (folder </> "error.json") (encodeFailure code) >> finish metadata Failed
+  CompletedReview metadata report -> save "report.json" (encodeReport report) >> finish metadata Completed
+  FailedReview metadata code -> save "error.json" (encodeFailure code) >> finish metadata Failed
   where
+    save name = durableWrite (folder </> name)
     publish, finish :: Metadata -> Status -> IO ()
     publish metadata status = do
       durableWrite (folder </> "metadata.json") (Lazy.toStrict (encode metadata))
@@ -212,12 +216,15 @@ lookupFolder dataDir reviewId@(ReviewId text)
   | otherwise = do
       let folder = reviewFolder dataDir reviewId
       metadata <- storedJson (folder </> "metadata.json") decodeStrict
-      status <- storedJson (folder </> "status.json") (\bytes -> decodeStrict bytes >>= parseMaybe (withObject "status" (.: field "status")))
+      let statusField = parseMaybe (withObject "status" (.: field "status"))
+      status <- storedJson (folder </> "status.json") (decodeStrict >=> statusField)
       case (metadata, status) of
         (Just stored, Just Queued) -> pure (Just (AnyReview (QueuedReview stored)))
         (Just stored, Just Running) -> pure (Just (AnyReview (RunningReview stored)))
-        (Just stored, Just Completed) -> fmap (AnyReview . CompletedReview stored) <$> storedJson (folder </> "report.json") decodeReport
-        (Just stored, Just Failed) -> fmap (AnyReview . FailedReview stored) <$> storedJson (folder </> "error.json") decodeFailure
+        (Just stored, Just Completed) ->
+          fmap (AnyReview . CompletedReview stored) <$> storedJson (folder </> "report.json") decodeReport
+        (Just stored, Just Failed) ->
+          fmap (AnyReview . FailedReview stored) <$> storedJson (folder </> "error.json") decodeFailure
         _ -> pure Nothing
 
 restartRecovery :: DataDir -> EpochMillis -> IO ()
@@ -259,7 +266,8 @@ storedKeys dataDir = do
 readKeyFile :: DataDir -> IO (Map.Map KeyId KeyRecord)
 readKeyFile dataDir = fromMaybe Map.empty <$> storedKeys dataDir
 
-updateKeyFile :: DataDir -> (Map.Map KeyId KeyRecord -> Either KeyRefusal (Map.Map KeyId KeyRecord)) -> IO (Either KeyRefusal ())
+updateKeyFile
+  :: DataDir -> (Map.Map KeyId KeyRecord -> Either KeyRefusal (Map.Map KeyId KeyRecord)) -> IO (Either KeyRefusal ())
 updateKeyFile dataDir@(DataDir directory) change = do
   createDirectoryIfMissing True directory
   withFile (directory </> "keys.lock") AppendMode $ \lock -> do

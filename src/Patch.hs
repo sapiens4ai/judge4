@@ -107,7 +107,8 @@ patchFiles (line : rest) = do
 
 patchFile :: ByteString -> [ByteString] -> Either PatchRefusal PatchFile
 patchFile gitLine section = do
-  let (headerLines, bodyLines) = break (startsWithAny ["--- ", "+++ ", "@@", "Binary files ", "GIT binary patch"]) section
+  let bodyStarts = ["--- ", "+++ ", "@@", "Binary files ", "GIT binary patch"]
+      (headerLines, bodyLines) = break (startsWithAny bodyStarts) section
       parsed :: (ByteString -> Maybe a) -> String -> Either PatchRefusal (Maybe a)
       parsed parse prefix = case mapMaybe (after prefix) headerLines of
         [] -> Right Nothing
@@ -134,7 +135,9 @@ patchFile gitLine section = do
   where
     startsWithAny prefixes line = any (isJust . (`after` line)) prefixes
     extendedHeaders =
-      ["old mode ", "new mode ", "deleted file mode ", "new file mode ", "similarity index ", "rename from ", "rename to ", "index "]
+      [ "old mode ", "new mode ", "deleted file mode ", "new file mode ", "similarity index ", "rename from "
+      , "rename to ", "index "
+      ]
     fileMode text = lookup (Char8.unpack text)
       [("100644", RegularMode), ("100755", ExecutableMode), ("120000", SymbolicLinkMode), ("160000", GitlinkMode)]
     similarityPercent text = case Char8.readNatural text of
@@ -174,7 +177,8 @@ unquote token = case Char8.uncons token of
 
 decodeBody :: [ByteString] -> Either PatchRefusal PatchBody
 decodeBody [] = Right HeadersOnly
-decodeBody [line] | isJust (after "Binary files " line) && Char8.pack " differ" `ByteString.isSuffixOf` line = Right Binary
+decodeBody [line]
+  | isJust (after "Binary files " line) && Char8.pack " differ" `ByteString.isSuffixOf` line = Right Binary
 decodeBody (line : _) | line == Char8.pack "GIT binary patch" = Right Binary
 decodeBody (oldLine : newLine : hunkLines) = do
   oldSide <- malformed (after "--- " oldLine >>= textPath "a/")
@@ -248,17 +252,21 @@ patchFileChangedLines :: PatchFile -> LineCount
 patchFileChangedLines file = LineCount (sum [size | LineCount size <- map hunkChangedLines (patchFileHunks file)])
 
 hunkRangeOffset :: HunkRange -> LineCount
-hunkRangeOffset (HunkRange (LineNumber start) (LineCount size)) = LineCount (if size == 0 || start == 0 then start else start - 1)
+hunkRangeOffset (HunkRange (LineNumber start) (LineCount size)) =
+  LineCount (if size == 0 || start == 0 then start else start - 1)
 
 bounds :: HunkRange -> (Integer, Integer)
-bounds range = let (LineCount offset, LineCount size) = (hunkRangeOffset range, range.count) in (toInteger offset, toInteger size)
+bounds range =
+  let (LineCount offset, LineCount size) = (hunkRangeOffset range, range.count)
+   in (toInteger offset, toInteger size)
 
 linkChange :: PatchFile -> Bool
 linkChange file = any (`elem` [Just SymbolicLinkMode, Just GitlinkMode]) [file.oldMode, file.newMode]
 
 validHeaders :: PatchFile -> Either PatchRefusal ()
 validHeaders file
-  | and [paths, git, distinctRename, isNothing file.similarity || isRename, unified, modes, absentRanges, meaningful] = Right ()
+  | and [paths, git, distinctRename, isNothing file.similarity || isRename, unified, modes, absentRanges, meaningful] =
+      Right ()
   | otherwise = Left InvalidHeaders
   where
     (oldSide, newSide) = changePaths file.change
