@@ -1,6 +1,6 @@
 module Input
-  ( FileBytes (..), EntryKind (..), Entry (..), TextFile (..), PatchText (..), SourceIndex, MultipartPart (..)
-  , Submission (..), InputRefusal (..)
+  ( FileBytes (..), EntryKind (..), Entry (..), TextFile (..), PatchText (..), ArchiveBytes (..), Upload (..)
+  , SourceIndex, MultipartPart (..), Submission (..), InputRefusal (..)
   , entries, textFiles, changedFiles, patchText, decodeSubmission, admissible, uploadIndex
   ) where
 
@@ -32,6 +32,14 @@ data TextFile = TextFile
 
 newtype PatchText = PatchText ByteString deriving (Eq, Show)
 
+newtype ArchiveBytes = ArchiveBytes ByteString deriving (Eq, Show)
+
+data Upload = Upload
+  { archive :: ArchiveBytes
+  , patch :: PatchText
+  }
+  deriving (Eq, Show)
+
 data SourceIndex = SourceIndex [Entry] [TextFile] [PatchFile] PatchText deriving (Eq, Show)
 
 data MultipartPart a = Decoded a | Malformed | Oversized deriving (Eq, Show)
@@ -39,6 +47,7 @@ data MultipartPart a = Decoded a | Malformed | Oversized deriving (Eq, Show)
 data Submission = Submission
   { source :: MultipartPart [Entry]
   , patch :: MultipartPart [PatchFile]
+  , upload :: Maybe Upload
   , requestBytes :: Bytes
   , compressedBytes :: Bytes
   , patchBytes :: Bytes
@@ -81,4 +90,4 @@ withinLimits :: InputConfig -> Submission -> Either InputRefusal ()
 
 admissible :: InputConfig -> Submission -> Either InputRefusal ()
 
-uploadIndex :: InputConfig -> ByteString -> ByteString -> Either InputRefusal SourceIndex
+uploadIndex :: InputConfig -> Upload -> Either InputRefusal SourceIndex

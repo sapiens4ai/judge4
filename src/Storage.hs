@@ -12,6 +12,7 @@ import Data.ByteString (ByteString)
 import qualified Data.Map.Strict as Map
 import qualified Data.Sequence as Seq
 import Data.Text (Text)
+import Input (Upload)
 import Keys (KeyId, KeyRecord, KeyRefusal, UserId)
 import Numeric.Natural (Natural)
 import Report (Report)
@@ -68,9 +69,9 @@ decodeFailure :: ByteString -> Maybe FailureCode
 
 durableWrite :: FilePath -> ByteString -> IO ()
 
-createReview :: DataDir -> Metadata -> ByteString -> ByteString -> IO (Review 'Queued)
+createReview :: DataDir -> Metadata -> Upload -> IO (Review 'Queued)
 
-readUpload :: DataDir -> Review 'Running -> IO (Maybe (ByteString, ByteString))
+readUpload :: DataDir -> Review 'Running -> IO (Maybe Upload)
 
 statusChange :: DataDir -> Review status -> IO ()
 
