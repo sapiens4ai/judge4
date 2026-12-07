@@ -6,8 +6,15 @@ module Config
   , positiveValue, nonblankValue, portNumber, decodeConfig
   ) where
 
+import Data.Aeson (Value (..))
+import qualified Data.Aeson.Key as Key
+import qualified Data.Aeson.KeyMap as KeyMap
+import Data.Aeson.Types (parseMaybe, parseJSON)
 import Data.ByteString (ByteString)
+import Data.Foldable (traverse_)
 import Data.Text (Text)
+import qualified Data.Text as Text
+import qualified Data.Yaml as Yaml
 import Numeric.Natural (Natural)
 
 newtype Bytes = Bytes Natural deriving (Eq, Ord, Show)
@@ -114,9 +121,117 @@ data ConfigRefusal
   deriving (Eq, Show)
 
 positiveValue :: Positive a -> a
+positiveValue (Positive value) = value
 
 nonblankValue :: Nonblank a -> a
+nonblankValue (Nonblank value) = value
 
 portNumber :: Port -> Natural
+portNumber (Port number) = number
+
+type Fields = KeyMap.KeyMap Value
+
+configKeys :: [String]
+configKeys =
+  [ "host", "port", "dataDir"
+  , "requestBytes", "compressedBytes", "unpackedBytes", "archiveFiles", "perFileBytes", "patchBytes", "changedLines"
+  , "changedFiles"
+  , "concurrentReviews", "waitingReviews", "waitingReviewsPerUser", "reviewCostMicrodollars", "startTokens"
+  , "toolOutputBytes", "modelCalls", "runningSeconds", "model", "provider", "providerUrl", "reviewerPromptVersion"
+  , "casesPath", "matcherModel", "matcherPromptVersion", "minimumHits", "maximumFalseAlarms", "timedChangeLines"
+  , "targetMedianSeconds"
+  ]
+
+knownKey :: Key.Key -> Either ConfigRefusal ()
+knownKey key
+  | Key.toString key `elem` configKeys = Right ()
+  | otherwise = Left (UnknownKey (ConfigKey (Key.toText key)))
+
+configKey :: String -> ConfigKey
+configKey name = ConfigKey (Text.pack name)
+
+field :: Fields -> String -> Either ConfigRefusal Value
+field fields name = maybe (Left (MissingKey (configKey name))) Right (KeyMap.lookup (Key.fromString name) fields)
+
+integer :: Fields -> String -> Either ConfigRefusal Integer
+integer fields name = do
+  value <- field fields name
+  maybe (Left (WrongType (configKey name))) Right (parseMaybe parseJSON value)
+
+natural :: (Natural -> a) -> Fields -> String -> Either ConfigRefusal a
+natural wrap fields name = do
+  number <- integer fields name
+  if number < 0 then Left (WrongType (configKey name)) else Right (wrap (fromInteger number))
+
+positive :: (Natural -> a) -> Fields -> String -> Either ConfigRefusal (Positive a)
+positive wrap fields name = do
+  number <- integer fields name
+  if number <= 0 then Left (NotPositive (configKey name)) else Right (Positive (wrap (fromInteger number)))
+
+nonblank :: (Text -> a) -> Fields -> String -> Either ConfigRefusal (Nonblank a)
+nonblank wrap fields name = do
+  value <- field fields name
+  case value of
+    String text
+      | Text.null (Text.strip text) -> Left (BlankValue (configKey name))
+      | otherwise -> Right (Nonblank (wrap text))
+    _ -> Left (WrongType (configKey name))
+
+listenPort :: Fields -> Either ConfigRefusal Port
+listenPort fields = do
+  number <- integer fields "port"
+  if number < 1 || number > 65535 then Left PortOutOfRange else Right (Port (fromInteger number))
+
+inputConfig :: Fields -> Either ConfigRefusal InputConfig
+inputConfig fields =
+  InputConfig
+    <$> positive Bytes fields "requestBytes"
+    <*> positive Bytes fields "compressedBytes"
+    <*> positive Bytes fields "unpackedBytes"
+    <*> positive FileCount fields "archiveFiles"
+    <*> positive Bytes fields "perFileBytes"
+    <*> positive Bytes fields "patchBytes"
+    <*> positive LineCount fields "changedLines"
+    <*> positive FileCount fields "changedFiles"
+
+runtimeConfig :: Fields -> Either ConfigRefusal RuntimeConfig
+runtimeConfig fields =
+  RuntimeConfig
+    <$> positive ReviewCount fields "concurrentReviews"
+    <*> positive ReviewCount fields "waitingReviews"
+    <*> positive ReviewCount fields "waitingReviewsPerUser"
+    <*> positive Microdollars fields "reviewCostMicrodollars"
+    <*> positive Tokens fields "startTokens"
+    <*> positive Bytes fields "toolOutputBytes"
+    <*> positive CallCount fields "modelCalls"
+    <*> positive Seconds fields "runningSeconds"
+    <*> nonblank Model fields "model"
+    <*> nonblank Provider fields "provider"
+    <*> nonblank ProviderUrl fields "providerUrl"
+    <*> nonblank PromptVersion fields "reviewerPromptVersion"
+
+evalConfig :: Fields -> Either ConfigRefusal EvalConfig
+evalConfig fields =
+  EvalConfig
+    <$> nonblank (CasesPath . Text.unpack) fields "casesPath"
+    <*> nonblank Model fields "matcherModel"
+    <*> nonblank PromptVersion fields "matcherPromptVersion"
+    <*> positive BugCount fields "minimumHits"
+    <*> natural AlarmCount fields "maximumFalseAlarms"
+    <*> positive LineCount fields "timedChangeLines"
+    <*> positive Seconds fields "targetMedianSeconds"
 
 decodeConfig :: ByteString -> Either ConfigRefusal Config
+decodeConfig bytes = do
+  value <- either (const (Left MalformedYaml)) Right (Yaml.decodeEither' bytes)
+  fields <- case value of
+    Object object -> Right object
+    _ -> Left NotAnObject
+  traverse_ knownKey (KeyMap.keys fields)
+  Config
+    <$> nonblank Host fields "host"
+    <*> listenPort fields
+    <*> nonblank (DataDir . Text.unpack) fields "dataDir"
+    <*> inputConfig fields
+    <*> runtimeConfig fields
+    <*> evalConfig fields

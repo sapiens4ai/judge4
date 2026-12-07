@@ -78,33 +78,49 @@ data PatchRefusal
   deriving (Eq, Show)
 
 decodePatch :: ByteString -> Either PatchRefusal [PatchFile]
+decodePatch = undefined
 
 validPath :: Path -> Bool
+validPath = undefined
 
 changeOldPath :: Change -> Maybe Path
+changeOldPath = undefined
 
 changeNewPath :: Change -> Maybe Path
+changeNewPath = undefined
 
 patchFileHunks :: PatchFile -> [Hunk]
+patchFileHunks = undefined
 
 hunkOldLines :: Hunk -> [SourceLine]
+hunkOldLines = undefined
 
 hunkNewLines :: Hunk -> [SourceLine]
+hunkNewLines = undefined
 
 hunkChangedLines :: Hunk -> LineCount
+hunkChangedLines = undefined
 
 patchFileChangedLines :: PatchFile -> LineCount
+patchFileChangedLines = undefined
 
 hunkRangeOffset :: HunkRange -> LineCount
+hunkRangeOffset = undefined
 
 linkChange :: PatchFile -> Bool
+linkChange = undefined
 
 validHeaders :: PatchFile -> Either PatchRefusal ()
+validHeaders = undefined
 
 validHunk :: Hunk -> Either PatchRefusal ()
+validHunk = undefined
 
 validPositions :: [Hunk] -> Either PatchRefusal ()
+validPositions = undefined
 
 validTextChange :: PatchFile -> [SourceLine] -> Either PatchRefusal ()
+validTextChange = undefined
 
 removedLine :: PatchFile -> LineNumber -> Bool
+removedLine = undefined

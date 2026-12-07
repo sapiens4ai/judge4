@@ -59,17 +59,25 @@ data Report = Report
   deriving (Eq, Show)
 
 findingReference :: Finding -> Reference
+findingReference = undefined
 
 referenceFile :: SourceIndex -> Path -> Bool
+referenceFile = undefined
 
 validReference :: SourceIndex -> Reference -> Either DropReason Reference
+validReference = undefined
 
 validFinding :: SourceIndex -> Finding -> Either DroppedFinding Finding
+validFinding = undefined
 
 serverPartition :: SourceIndex -> [Finding] -> ([Finding], [DroppedFinding])
+serverPartition = undefined
 
 reviewsFile :: SourceIndex -> PatchFile -> Bool
+reviewsFile = undefined
 
 nothingToReview :: SourceIndex -> Bool
+nothingToReview = undefined
 
 completedOutcome :: SourceIndex -> [Finding] -> Report
+completedOutcome = undefined

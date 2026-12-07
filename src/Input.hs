@@ -65,29 +65,43 @@ data InputRefusal
   deriving (Eq, Show)
 
 entries :: SourceIndex -> [Entry]
+entries = undefined
 
 textFiles :: SourceIndex -> [TextFile]
+textFiles = undefined
 
 changedFiles :: SourceIndex -> [PatchFile]
+changedFiles = undefined
 
 patchText :: SourceIndex -> PatchText
+patchText = undefined
 
 decodeSubmission :: InputConfig -> Bytes -> Maybe ByteString -> Maybe ByteString -> Submission
+decodeSubmission = undefined
 
 gitTextFile :: FileBytes -> Bool
+gitTextFile = undefined
 
 fileLines :: FileBytes -> [SourceLine]
+fileLines = undefined
 
 archiveSafe :: [Entry] -> Either InputRefusal ()
+archiveSafe = undefined
 
 patchImage :: [Entry] -> PatchFile -> Either InputRefusal ()
+patchImage = undefined
 
 uncheckedImage :: [Entry] -> PatchFile -> Bool
+uncheckedImage = undefined
 
 validPatch :: [Entry] -> [PatchFile] -> Either InputRefusal ()
+validPatch = undefined
 
 withinLimits :: InputConfig -> Submission -> Either InputRefusal ()
+withinLimits = undefined
 
 admissible :: InputConfig -> Submission -> Either InputRefusal ()
+admissible = undefined
 
 uploadIndex :: InputConfig -> Upload -> Either InputRefusal SourceIndex
+uploadIndex = undefined

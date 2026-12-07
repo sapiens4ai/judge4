@@ -77,27 +77,40 @@ data Usage = Usage
 data FailureCode = ServerRestarted | UploadUnreadable | MissingUsage | CostLimit | CallLimit | TimeLimit deriving (Eq, Show)
 
 queueHasRoom :: RuntimeConfig -> ReviewCount -> ReviewCount -> Bool
+queueHasRoom = undefined
 
 estimateTokens :: ByteString -> Tokens
+estimateTokens = undefined
 
 initialContext :: RuntimeConfig -> SourceIndex -> StartContext
+initialContext = undefined
 
 decodeTool :: ToolCall -> Either ToolRefusal Tool
+decodeTool = undefined
 
 allowedEffect :: SourceIndex -> Tool -> Either ToolRefusal ToolOutput
+allowedEffect = undefined
 
 toolAccess :: RuntimeConfig -> SourceIndex -> ToolCall -> ToolOutput
+toolAccess = undefined
 
 providerRequest :: RuntimeConfig -> Secret -> Prompt -> [ModelMessage] -> Either AttemptError Request
+providerRequest = undefined
 
 decodeReply :: ByteString -> CallResult
+decodeReply = undefined
 
 callModel :: Manager -> Secret -> RuntimeConfig -> Prompt -> [ModelMessage] -> IO CallResult
+callModel = undefined
 
 chatCompletion :: Manager -> Secret -> RuntimeConfig -> Model -> Prompt -> Text -> IO (Maybe Microdollars, Either AttemptError Text)
+chatCompletion = undefined
 
 reportedCharges :: [CallResult] -> [Microdollars]
+reportedCharges = undefined
 
 callBudgetAllows :: RuntimeConfig -> [CallResult] -> Bool
+callBudgetAllows = undefined
 
 workerFailure :: RuntimeConfig -> Usage -> Bool -> Maybe FailureCode
+workerFailure = undefined

@@ -111,8 +111,9 @@ every bug.
   `startedAtMs` and `endedAtMs`, in milliseconds since the epoch. `judge eval` writes no
   review folders; it saves its result and matcher decisions to `eval/<startMs>.json` in the
   data folder.
-- Prompts: `prompts/reviewer.md` and `prompts/matcher.md` next to the config file, read at start;
-  `serve` refuses to start without the reviewer prompt, `eval` without both.
+- Prompts: `prompts/reviewer.md` and `prompts/matcher.md` in the working directory, read at start;
+  `serve` refuses to start without the reviewer prompt, `eval` without both. Relative paths in
+  the config are also taken from the working directory.
 - Provider: OpenRouter chat completions (`/v1/chat/completions`) at `providerUrl`, pinned with
   `provider` (`only`, `allow_fallbacks: false`, `data_collection: deny`, `zdr: true`). Tools are
   function calls `read_lines` (`path`, `start`, `end`), `list_files` (`directory`) and `grep`

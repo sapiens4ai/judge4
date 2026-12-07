@@ -65,23 +65,34 @@ data EvalResult = EvalResult
 data EvalRefusal = UnreadableCases | MalformedCases | DuplicateCommit | GitFailed CommitId deriving (Eq, Show)
 
 benchmark :: CasesPath -> ByteString -> Either EvalRefusal (FilePath, [BenchmarkCase])
+benchmark = undefined
 
 caseUpload :: FilePath -> CommitId -> IO (Either EvalRefusal Upload)
+caseUpload = undefined
 
 matcherRecords :: Manager -> Secret -> Config -> Prompt -> WrittenMechanism -> Finding -> IO MatcherCall
+matcherRecords = undefined
 
 runCase :: Manager -> Secret -> Config -> Prompt -> Prompt -> FilePath -> BenchmarkCase -> IO (Either EvalRefusal CaseRun)
+runCase = undefined
 
 bugMechanismFound :: CaseRun -> Bool
+bugMechanismFound = undefined
 
 benchmarkTotals :: [CaseRun] -> EvalResult
+benchmarkTotals = undefined
 
 qualityGoal :: EvalConfig -> EvalResult -> Bool
+qualityGoal = undefined
 
 performanceGoal :: EvalConfig -> [CaseRun] -> Bool
+performanceGoal = undefined
 
 saveEvalResult :: Config -> EpochMillis -> EvalResult -> [CaseRun] -> IO ()
+saveEvalResult = undefined
 
 encodeEvalOutput :: RuntimeConfig -> EvalResult -> [CaseRun] -> ByteString
+encodeEvalOutput = undefined
 
 evaluate :: Manager -> Secret -> Config -> Prompt -> Prompt -> IO (Either EvalRefusal (ByteString, Bool))
+evaluate = undefined
