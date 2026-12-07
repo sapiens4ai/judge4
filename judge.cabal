@@ -1,0 +1,60 @@
+cabal-version: 3.0
+name: judge
+version: 0.1.0.0
+build-type: Simple
+
+common shared
+  default-language: GHC2024
+  default-extensions: DuplicateRecordFields, OverloadedRecordDot
+  ghc-options: -Wall
+  build-depends:
+    base >= 4.14 && < 5,
+    bytestring,
+    containers,
+    text
+
+library
+  import: shared
+  hs-source-dirs: src
+  exposed-modules:
+    Api
+    Config
+    Eval
+    Input
+    Keys
+    Patch
+    Report
+    Runtime
+    Storage
+    Worker
+  build-depends:
+    aeson,
+    async,
+    cryptohash-sha256,
+    directory,
+    entropy,
+    filepath,
+    http-client,
+    http-client-tls,
+    http-types,
+    process,
+    stm,
+    tar,
+    time,
+    unix,
+    wai,
+    wai-extra,
+    warp,
+    yaml,
+    zlib
+
+executable judge
+  import: shared
+  hs-source-dirs: app
+  main-is: Main.hs
+  ghc-options: -threaded
+  build-depends:
+    filepath,
+    http-client,
+    http-client-tls,
+    judge

@@ -1,0 +1,127 @@
+title: lean4 acceptance test format
+prompt: |-
+  * write a small set of acceptance tests that prove the built `judge` server works as the brief and the spec say
+  * three kinds: flows for the main paths, invariants checked after every run, one combinatorial table for the http api
+  * a human reads all of it in 30 minutes
+  * prefer simple over clever
+  * follow the 13 rules below
+rules:
+  - number: 1
+    title: exactly these files
+    instruction: |-
+      * `bdd.lean4/Flows.lean`: the flows of rule 5
+      * `bdd.lean4/Invariants.lean`: the invariants and the cross-run check of rule 6
+      * `bdd.lean4/ApiTable.lean`: the table of rule 7
+      * `bdd.lean4/Harness.lean`: starts the mock and `judge`, runs the steps, checks expectations and invariants, prints the result
+      * `bdd.lean4/Main.lean`: `lake exe bdd [JUDGE_BINARY]` runs everything
+      * `bdd.lean4/mock-provider/`: the existing haskell mock provider
+      * `bdd.lean4/eval/`: the existing eval fixture
+      ! no other files
+  - number: 2
+    title: hard size limits
+    instruction: |-
+      * Flows.lean at most 420 lines, Invariants.lean at most 140, ApiTable.lean at most 150, Harness.lean plus Main.lean at most 500
+      * if something does not fit, stop and tell the human what; never split files or move code to get under a limit
+  - number: 3
+    title: no framework
+    instruction: |-
+      * the harness is plain code for this server: start processes, send requests, read files, compare values
+      ! no custom dsl, generic scenario engine, state machine framework or assertion library
+      ! no abstraction that a test does not need today
+  - number: 4
+    title: languages, programs and wire
+    instruction: |-
+      * all test code is lean; the mock provider is haskell
+      * the only external programs are `judge`, `tar`, `curl` and `cabal` for building the mock
+      * `tar` is bsdtar (libarchive); on linux it comes from the package `libarchive-tools`
+      * tests use only the http api, the commands, the config file, the data folder and the provider wire, exactly as the brief section "Wire formats" defines them
+      * the mock provider plays OpenRouter at `providerUrl` and replies by a script given in each test
+      ! no other languages, scripts or hand written archive, compression or checksum code
+      ! no imports of haskell code; no wire detail that the brief does not define: stop and ask instead
+  - number: 5
+    title: flows
+    instruction: |-
+      * one flow per main path: `given` is data (config, provider script, users), and one function `scenario : Run → IO Unit` acts and then checks, using its own local values
+      * no packing of replies into lists and no unpacking; every upload carries its own marker text, and the harness links calls to uploads by that marker
+      * `then` checks the resulting state, not only the http reply: review status, files in the review folder, number of mock calls
+      * the flows are exactly these:
+        - a change with no findings completes as approve
+        - a change with a valid finding completes as request_changes
+        - findings with an invalid line range and with an unknown file are dropped with invalid_range and invalid_file, and the review completes as approve
+        - a change with no text change completes as nothing_to_review with zero model calls
+        - a malformed upload answers 400 and creates nothing
+        - unsafe archives: a parent path answers 400 and creates nothing; a duplicate path answers 400 and creates nothing; a symbolic link to a file outside the upload is accepted, reading it through a tool fails, and its target's content reaches no provider request
+        - an upload over a limit answers 413 and creates nothing
+        - a submission to a full queue answers 429 and creates nothing
+        - a review that needs a call past the call limit fails with call_limit
+        - cost cap: a review that needs another call after reaching the cap fails with cost_limit; a review that finishes on the call that crosses the cap completes
+        - start context: the first call carries the patch and the full text of a changed file that fits; a changed file that does not fit startTokens is only named, and its text is readable through read_lines
+        - a provider error is retried and the review completes
+        - a review whose provider never answers fails with time_limit after the deadline, checked with a margin
+        - a restart fails a running review with server_restarted
+        - two users review at the same time and each review reads only its own upload
+        - eval reviews the fixture cases and prints hits and false alarms
+      * each flow uses small config values, e.g. 3 model calls or 2 seconds
+  - number: 6
+    title: invariants and one cross-run check
+    instruction: |-
+      * an invariant holds after every single run; the harness applies all of them after every flow and every table row
+      * the invariants are exactly these:
+        - no issued secret and no provider key appears in server logs, replies or command output
+        - a completed review folder holds exactly metadata, status and report; a failed one exactly metadata, status and error
+        - no review makes more model calls than modelCalls; eval matcher calls are not review calls
+        - no provider call starts after a review reaches completed or failed
+        - a review status never moves backwards and a terminal status never changes
+        - a refused request creates no review folder and makes no model call
+        - text from an uploaded file or patch never appears in a provider message with the role system
+        - every provider call uses the configured model (or matcher model) and the provider pin: provider only the configured one, allow_fallbacks false, data_collection deny, zdr true
+        - every issued key is judge_sk_<id>_<secret> with a secret of exactly 40 characters from a-z and 0-9
+      * one cross-run check runs once after all runs: the same error code always carries the same message
+      ! an invariant does not depend on which flow ran
+  - number: 7
+    title: one combinatorial table for the api
+    instruction: |-
+      * axes: key (missing, malformed, revoked, active), owner (own, other user), endpoint (submit, status, result, unknown path, wrong method), review (absent, queued, running, completed, failed)
+      * each axis is a small inductive type; an axis that does not apply is `none` of an `Option`, never an empty string; `expected` is a total `match` with no fallback case
+      * rows are generated so that every pair of meaningful axis values appears at least once
+      * combinations that mean nothing are excluded by one stated rule, e.g. the review axis does not apply to submit and the owner axis does not apply without a valid key
+      * at most 5 rows are written by hand, each for a risky combination of three or more axes, e.g. active key, other user, result of a completed review
+      * `expected` is a short decision table taken from the spec rules of Api and Keys, written as explicit cases with their outcomes, not as a copy of server logic
+      * each row is named by its axis values, e.g. `revoked-own-result-completed`, and a failure prints that name with the expected and actual reply
+  - number: 8
+    title: tests name the spec rules they cover
+    instruction: |-
+      * every flow, invariant and `expected` lists the spec rules it covers in `covers := [...]`
+      * `lake exe bdd` prints the spec `Prop` rules that nothing covers; that list is information for the human, not a target to fill
+  - number: 9
+    title: isolated runs
+    instruction: |-
+      * each flow and each table row starts from a fresh data folder, its own config and its own keys
+      * runs share nothing and pass in any order
+  - number: 10
+    title: exact expectations
+    instruction: |-
+      * exact values where they are known; json compared as structure: field order does not matter, an extra or missing field fails
+      * waiting is done by the harness with a timeout from the test; every http request and every judge command has its own time limit within that timeout, so nothing can hang
+      * a status read is checked exactly: 200 with exactly {"status": …}
+      * time is measured from server events where the wire gives them (metadata timestamps, mock arrival times), not from when the harness happened to look
+      ! no sleeps
+  - number: 11
+    title: names and comments
+    instruction: |-
+      * names say what they are: `approveWithoutFindings`, `secretNeverLeaks`, `ownerKey`, `otherUserKey`
+      * each file opens with a block comment holding `<?why>`, `<?what>` and `<?how>`, each followed by a short lowercase answer without punctuation
+      * in Flows, Invariants and ApiTable: one single-line comment `/-<flow>…-/`, `/-<invariant>…-/` or `/-<table>…-/` above each declaration, lowercase, no punctuation
+      * Harness and Main have only the header comment
+      ! no other comments
+  - number: 12
+    title: work in parts
+    instruction: |-
+      * the human asks for one part at a time; do only that part and stop
+      * never write tests from a later part in advance
+  - number: 13
+    title: done means
+    instruction: |-
+      * `~/.elan/bin/lake build` passes and `lake exe bdd` runs every flow and table row of the parts written so far
+      * without a `judge` binary every test fails with "judge binary not found", never with a harness error
+      * report line counts per file, the generated table size, the uncovered rule list and the run output

@@ -1,0 +1,83 @@
+title: haskell signature format
+prompt: |-
+  * write the haskell types and function signatures of the judge server from the approved spec, the brief and the acceptance tests
+  * no function bodies: this is a document for human review; bodies come in the next step
+  * prefer simple over clever
+  * follow the 13 rules below
+rules:
+  - number: 1
+    title: one module per spec file
+    instruction: |-
+      * `src/<Feature>.hs` for each `spec.lean4/<Feature>.hs.spec.lean`: Keys, Api, Input, Patch, Runtime, Worker, Report, Storage, Eval
+      * plus `src/Config.hs` for the yaml config and `app/Main.hs` for the commands
+      * `judge.cabal` lists only the agreed packages
+      ! no other modules
+  - number: 2
+    title: agreed packages only
+    instruction: |-
+      * warp, wai, wai-extra, http-types, aeson, yaml, http-client, http-client-tls, tar, zlib, cryptohash-sha256, entropy, async
+      * plus packages that ship with ghc: base, text, bytestring, containers, directory, filepath, process, stm, time, unix
+      ! no other package; if one seems needed, stop and ask
+  - number: 3
+    title: signatures only
+    instruction: |-
+      * each function is a type signature with no body, as in a review document
+      * the file has the module header with an explicit export list, imports, types and signatures
+      ! no bodies, no `undefined`, no instances written by hand
+  - number: 4
+    title: newtypes for domain values
+    instruction: |-
+      * every domain value is a newtype without a field name: `newtype ReviewId = ReviewId Text deriving (Eq, Ord, Show)`
+      * each spec `abbrev` becomes a newtype with the same meaning
+      * counts and sizes are `Natural`, never `Int`
+      * a secret has no `Show`, no json instance and a hidden constructor; only a few named functions use its text (hashing, the provider header), so nothing else can print or send it
+  - number: 5
+    title: algebraic types for alternatives
+    instruction: |-
+      * a spec `inductive` becomes a data type only when the server uses it; types that exist only to state a spec rule are left out, and the rule is enforced another way
+      * every refusal and failure is a constructor of an error type, e.g. `data InputRefusal = MalformedUpload | OverLimit …`
+      * wire names stay in the brief; constructor names are haskell style
+      ! no types, functions or constructors that nothing in the server uses
+  - number: 6
+    title: gadt only for the review lifecycle
+    instruction: |-
+      * the review state is a gadt indexed by its status, so a function's type says which status it accepts and returns: `startWorker :: Review 'Queued -> … -> Review 'Running`
+      * one existential wrapper stores reviews of any status
+      ! no other gadt, type family or type level code
+  - number: 7
+    title: constrained values come from smart constructors
+    instruction: |-
+      * a spec value with a condition (`{v // 0 < v}`, a safe path, a checked patch) is a newtype whose constructor is not exported
+      * the only way to get it is a function returning `Either <Refusal> <Value>`
+  - number: 8
+    title: pure core, io at the edges
+    instruction: |-
+      * checks and decisions are pure functions returning `Either` or a plain value
+      * `IO` only in http handlers, storage, the provider client, tool execution, eval and commands
+      * http handlers take and return typed values; json is decoded and encoded at the edge
+      ! no `Value` in a signature outside the json edge
+  - number: 9
+    title: names trace to the spec
+    instruction: |-
+      * a function that enforces a spec rule has the rule's name in lower camel case: `CallBudgetAllows` → `callBudgetAllows`
+      * a type from the spec keeps its spec name
+      * the report lists every spec `Prop` rule with the haskell function or type that enforces it, or why none does
+  - number: 10
+    title: no comments
+    instruction: |-
+      ! no comments of any kind; names carry the meaning
+  - number: 11
+    title: layout like the reference
+    instruction: |-
+      * explicit export list written compactly, several names per line, as in the reference; qualified imports for containers; one blank line between declarations
+      * deriving on the same line when it fits
+  - number: 12
+    title: work in parts
+    instruction: |-
+      * the human asks for one part at a time; do only that part and stop
+      * line limits per module are set after the first part from the measured result
+  - number: 13
+    title: done means
+    instruction: |-
+      * every type used in a signature is defined or imported
+      * report line counts per module, the rule to name table of rule 9, and every point where the spec or the brief left a choice open

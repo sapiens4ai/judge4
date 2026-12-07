@@ -1,0 +1,8 @@
+{
+  "repository": "repo",
+  "cases": [
+    {"commit": "e112dd98860ee51f6e91e6ac4e4f5ed671fa1462", "language": "lean", "kind": "bug", "writtenMechanism": "The caller displays the new label."},
+    {"commit": "7c5c48842b3c4e8671b1ee75a8807be20bc16b41", "language": "lean", "kind": "clean"},
+    {"commit": "c51b6d20a13d54da3a0d71c2189e42331865a930", "language": "lean", "kind": "bug", "writtenMechanism": "The caller displays the new label."}
+  ]
+}
