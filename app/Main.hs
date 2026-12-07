@@ -17,7 +17,7 @@ import Runtime (Prompt (..))
 import Storage (updateKeyFile)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode (..), exitWith)
-import System.FilePath (takeDirectory, (</>))
+import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
 
 main :: IO ()
@@ -28,8 +28,9 @@ main = do
     Just (configPath, command) -> do
       loaded <- loadConfig configPath
       case loaded of
+        Left (InvalidConfig message) -> refuse (ExitFailure 1) (Text.unpack message)
         Left refusal -> refuse (ExitFailure 1) (show refusal)
-        Right config -> operatorResult configPath config command >>= exitWith
+        Right config -> operatorResult "prompts" config command >>= exitWith
 
 refuse :: ExitCode -> String -> IO ()
 refuse code message = hPutStrLn stderr message >> exitWith code
@@ -41,15 +42,15 @@ loadConfig :: FilePath -> IO (Either ConfigRefusal Config)
 loadConfig path = do
   contents <- try (ByteString.readFile path)
   pure $ case contents of
-    Left (_ :: IOException) -> Left MalformedYaml
+    Left (exception :: IOException) -> Left (InvalidConfig (Text.pack (show exception)))
     Right bytes -> decodeConfig bytes
 
 loadProviderKey :: IO (Either KeyRefusal Secret)
 loadProviderKey = providerKey <$> lookupEnv providerKeyVariable
 
 loadPrompt :: FilePath -> FilePath -> IO (Either ConfigRefusal Prompt)
-loadPrompt configPath name = do
-  contents <- try (ByteString.readFile (takeDirectory configPath </> "prompts" </> name))
+loadPrompt promptDirectory name = do
+  contents <- try (ByteString.readFile (promptDirectory </> name))
   pure $ case contents of
     Right bytes | Right text <- Encoding.decodeUtf8' bytes, not (Text.null (Text.strip text)) -> Right (Prompt text)
     Right _ -> Left MissingPrompt
@@ -78,20 +79,22 @@ revokeKey config keyId =
   keyFileCommand (updateKeyFile (nonblankValue config.dataDir) (`operatorKeyRevocation` keyId)) (pure ())
 
 operatorResult :: FilePath -> Config -> OperatorCommand -> IO ExitCode
-operatorResult configPath config command = case command of
+operatorResult promptDirectory config command = case command of
   CreateKey owner -> createKey config owner
   RevokeKey keyId -> revokeKey config keyId
   Serve -> do
     key <- loadProviderKey
-    reviewer <- loadPrompt configPath "reviewer.md"
+    reviewer <- loadPrompt promptDirectory "reviewer.md"
     case (key, reviewer) of
       (Left refusal, _) -> failure (show refusal)
       (_, Left refusal) -> failure (show refusal)
-      (Right secret, Right reviewerPrompt) -> ExitSuccess <$ serve config secret reviewerPrompt
+      (Right secret, Right reviewerPrompt) -> do
+        served <- try (serve config secret reviewerPrompt)
+        either (\(_ :: IOException) -> failure "the server cannot listen or use its data folder") (const (pure ExitSuccess)) served
   Evaluate -> do
     key <- loadProviderKey
-    reviewer <- loadPrompt configPath "reviewer.md"
-    matcher <- loadPrompt configPath "matcher.md"
+    reviewer <- loadPrompt promptDirectory "reviewer.md"
+    matcher <- loadPrompt promptDirectory "matcher.md"
     case (key, reviewer, matcher) of
       (Left refusal, _, _) -> failure (show refusal)
       (_, Left refusal, _) -> failure (show refusal)

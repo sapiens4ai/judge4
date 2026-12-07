@@ -7,7 +7,7 @@ module Keys
   ) where
 
 import qualified Crypto.Hash.SHA256 as SHA256
-import Data.Aeson (encode, object, (.=))
+import Data.Aeson (FromJSON, ToJSON, encode, object, (.=))
 import qualified Data.Aeson.Key as Key
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as ByteString
@@ -24,7 +24,7 @@ import Data.Word (Word8)
 import Network.HTTP.Types (Header, hAuthorization)
 import System.Entropy (getEntropy)
 
-newtype UserId = UserId Text deriving (Eq, Ord, Show)
+newtype UserId = UserId Text deriving (Eq, Ord, Show) deriving newtype (FromJSON, ToJSON)
 
 newtype TokenComponent = TokenComponent Text deriving (Eq, Ord, Show)
 
@@ -51,6 +51,7 @@ data KeyRefusal
   | KeyIdInUse
   | UnknownKeyId
   | MissingProviderKey
+  | MalformedKeyFile
   deriving (Eq, Show)
 
 data AuthRefusal

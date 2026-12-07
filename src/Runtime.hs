@@ -5,9 +5,11 @@ module Runtime
   , queueHasRoom, initialContext, toolAccess, callModel, chatCompletion, reportedCharges, workerFailure
   ) where
 
-import Config (Microdollars, Model, ReviewCount, RuntimeConfig, Seconds, Tokens)
+import Config (Microdollars, Model, ReviewCount, RuntimeConfig (..), Seconds, Tokens, positiveValue)
+import Data.Aeson (FromJSON (..), Options (..), ToJSON (..), camelTo2, defaultOptions, genericParseJSON, genericToJSON)
 import Data.ByteString (ByteString)
 import Data.Text (Text)
+import GHC.Generics (Generic)
 import Input (PatchText, SourceIndex, TextFile)
 import Keys (Secret)
 import Network.HTTP.Client (Manager, Request)
@@ -74,10 +76,18 @@ data Usage = Usage
   }
   deriving (Eq, Show)
 
-data FailureCode = ServerRestarted | UploadUnreadable | MissingUsage | CostLimit | CallLimit | TimeLimit deriving (Eq, Show)
+data FailureCode = ServerRestarted | UploadUnreadable | MissingUsage | CostLimit | CallLimit | TimeLimit
+  deriving (Eq, Show, Generic)
+
+failureWire :: Options
+failureWire = defaultOptions {constructorTagModifier = camelTo2 '_'}
+
+instance ToJSON FailureCode where toJSON = genericToJSON failureWire
+instance FromJSON FailureCode where parseJSON = genericParseJSON failureWire
 
 queueHasRoom :: RuntimeConfig -> ReviewCount -> ReviewCount -> Bool
-queueHasRoom = undefined
+queueHasRoom config waitingTotal waitingForOwner =
+  waitingTotal < positiveValue config.waitingReviews && waitingForOwner < positiveValue config.waitingReviewsPerUser
 
 estimateTokens :: ByteString -> Tokens
 estimateTokens = undefined

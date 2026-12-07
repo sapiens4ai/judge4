@@ -61,7 +61,8 @@ every bug.
 - A failed review never counts as approve.
 
 ### Input contract
-- `source` is the full code after the change. `patch` is a Git patch (unified diff with Git
+- `source` is the full code after the change; archive paths may start with `./`, as `tar -C dir .`
+  writes them. `patch` is a Git patch (unified diff with Git
   extended headers) against the code before the change.
 - New, deleted and renamed files are supported; a rename without content changes is reviewed.
   Binary files, symbolic links, submodules and file-mode changes are listed but not reviewed;
@@ -133,6 +134,8 @@ every bug.
 ## Constraints
 
 ### Security
+- A `.git` folder anywhere in the archive is skipped: not unpacked, not readable, not counted
+  in the limits.
 - Only regular files and folders are unpacked. Symbolic and hard links are skipped: not unpacked
   and not readable. Archives with absolute paths, `..`, duplicate paths or other special entries
   are refused.

@@ -1,63 +1,43 @@
 module Config
   ( Bytes (..), FileCount (..), LineCount (..), ReviewCount (..), Microdollars (..), Seconds (..), Tokens (..)
   , CallCount (..), BugCount (..), AlarmCount (..), Model (..), Provider (..), ProviderUrl (..), PromptVersion (..)
-  , CasesPath (..), Host (..), Port, DataDir (..), Positive, Nonblank, ConfigKey (..)
+  , CasesPath (..), Host (..), Port, DataDir (..), Positive, Nonblank
   , InputConfig (..), RuntimeConfig (..), EvalConfig (..), Config (..), ConfigRefusal (..)
   , positiveValue, nonblankValue, portNumber, decodeConfig
   ) where
 
-import Data.Aeson (Value (..))
+import Control.Monad (unless, when)
+import Data.Aeson (FromJSON (..), withObject, (.:))
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
-import Data.Aeson.Types (parseMaybe, parseJSON)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.Foldable (traverse_)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import qualified Data.Yaml as Yaml
+import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 
-newtype Bytes = Bytes Natural deriving (Eq, Ord, Show)
-
-newtype FileCount = FileCount Natural deriving (Eq, Ord, Show)
-
-newtype LineCount = LineCount Natural deriving (Eq, Ord, Show)
-
-newtype ReviewCount = ReviewCount Natural deriving (Eq, Ord, Show)
-
-newtype Microdollars = Microdollars Natural deriving (Eq, Ord, Show)
-
-newtype Seconds = Seconds Natural deriving (Eq, Ord, Show)
-
-newtype Tokens = Tokens Natural deriving (Eq, Ord, Show)
-
-newtype CallCount = CallCount Natural deriving (Eq, Ord, Show)
-
-newtype BugCount = BugCount Natural deriving (Eq, Ord, Show)
-
-newtype AlarmCount = AlarmCount Natural deriving (Eq, Ord, Show)
-
-newtype Model = Model Text deriving (Eq, Ord, Show)
-
-newtype Provider = Provider Text deriving (Eq, Ord, Show)
-
-newtype ProviderUrl = ProviderUrl Text deriving (Eq, Ord, Show)
-
-newtype PromptVersion = PromptVersion Text deriving (Eq, Ord, Show)
-
-newtype CasesPath = CasesPath FilePath deriving (Eq, Ord, Show)
-
-newtype Host = Host Text deriving (Eq, Ord, Show)
-
+newtype Bytes = Bytes Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype FileCount = FileCount Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype LineCount = LineCount Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype ReviewCount = ReviewCount Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype Microdollars = Microdollars Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype Seconds = Seconds Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype Tokens = Tokens Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype CallCount = CallCount Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype BugCount = BugCount Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype AlarmCount = AlarmCount Natural deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype Model = Model Text deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype Provider = Provider Text deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype ProviderUrl = ProviderUrl Text deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype PromptVersion = PromptVersion Text deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype CasesPath = CasesPath FilePath deriving (Eq, Ord, Show) deriving newtype (FromJSON)
+newtype Host = Host Text deriving (Eq, Ord, Show) deriving newtype (FromJSON)
 newtype Port = Port Natural deriving (Eq, Ord, Show)
-
-newtype DataDir = DataDir FilePath deriving (Eq, Ord, Show)
-
+newtype DataDir = DataDir FilePath deriving (Eq, Ord, Show) deriving newtype (FromJSON)
 newtype Positive a = Positive a deriving (Eq, Ord, Show)
-
 newtype Nonblank a = Nonblank a deriving (Eq, Ord, Show)
-
-newtype ConfigKey = ConfigKey Text deriving (Eq, Show)
 
 data InputConfig = InputConfig
   { requestBytes :: Positive Bytes
@@ -69,7 +49,7 @@ data InputConfig = InputConfig
   , changedLines :: Positive LineCount
   , changedFiles :: Positive FileCount
   }
-  deriving (Eq, Show)
+  deriving (Eq, Show, Generic)
 
 data RuntimeConfig = RuntimeConfig
   { concurrentReviews :: Positive ReviewCount
@@ -85,7 +65,7 @@ data RuntimeConfig = RuntimeConfig
   , providerUrl :: Nonblank ProviderUrl
   , reviewerPromptVersion :: Nonblank PromptVersion
   }
-  deriving (Eq, Show)
+  deriving (Eq, Show, Generic)
 
 data EvalConfig = EvalConfig
   { casesPath :: Nonblank CasesPath
@@ -96,7 +76,7 @@ data EvalConfig = EvalConfig
   , timedChangeLines :: Positive LineCount
   , targetMedianSeconds :: Positive Seconds
   }
-  deriving (Eq, Show)
+  deriving (Eq, Show, Generic)
 
 data Config = Config
   { host :: Nonblank Host
@@ -109,14 +89,7 @@ data Config = Config
   deriving (Eq, Show)
 
 data ConfigRefusal
-  = MalformedYaml
-  | NotAnObject
-  | MissingKey ConfigKey
-  | UnknownKey ConfigKey
-  | WrongType ConfigKey
-  | NotPositive ConfigKey
-  | BlankValue ConfigKey
-  | PortOutOfRange
+  = InvalidConfig Text
   | MissingPrompt
   deriving (Eq, Show)
 
@@ -129,7 +102,29 @@ nonblankValue (Nonblank value) = value
 portNumber :: Port -> Natural
 portNumber (Port number) = number
 
-type Fields = KeyMap.KeyMap Value
+instance FromJSON a => FromJSON (Positive a) where
+  parseJSON value = do
+    number <- parseJSON value
+    when (number == (0 :: Natural)) (fail "expected a positive number")
+    Positive <$> parseJSON value
+
+instance FromJSON a => FromJSON (Nonblank a) where
+  parseJSON value = do
+    text <- parseJSON value
+    when (Text.null (Text.strip text)) (fail "expected a nonblank text")
+    Nonblank <$> parseJSON value
+
+instance FromJSON Port where
+  parseJSON value = do
+    number <- parseJSON value
+    unless (number >= 1 && number <= 65535) (fail "expected a port from 1 to 65535")
+    pure (Port number)
+
+instance FromJSON InputConfig
+
+instance FromJSON RuntimeConfig
+
+instance FromJSON EvalConfig
 
 configKeys :: [String]
 configKeys =
@@ -142,96 +137,18 @@ configKeys =
   , "targetMedianSeconds"
   ]
 
-knownKey :: Key.Key -> Either ConfigRefusal ()
-knownKey key
-  | Key.toString key `elem` configKeys = Right ()
-  | otherwise = Left (UnknownKey (ConfigKey (Key.toText key)))
-
-configKey :: String -> ConfigKey
-configKey name = ConfigKey (Text.pack name)
-
-field :: Fields -> String -> Either ConfigRefusal Value
-field fields name = maybe (Left (MissingKey (configKey name))) Right (KeyMap.lookup (Key.fromString name) fields)
-
-integer :: Fields -> String -> Either ConfigRefusal Integer
-integer fields name = do
-  value <- field fields name
-  maybe (Left (WrongType (configKey name))) Right (parseMaybe parseJSON value)
-
-natural :: (Natural -> a) -> Fields -> String -> Either ConfigRefusal a
-natural wrap fields name = do
-  number <- integer fields name
-  if number < 0 then Left (WrongType (configKey name)) else Right (wrap (fromInteger number))
-
-positive :: (Natural -> a) -> Fields -> String -> Either ConfigRefusal (Positive a)
-positive wrap fields name = do
-  number <- integer fields name
-  if number <= 0 then Left (NotPositive (configKey name)) else Right (Positive (wrap (fromInteger number)))
-
-nonblank :: (Text -> a) -> Fields -> String -> Either ConfigRefusal (Nonblank a)
-nonblank wrap fields name = do
-  value <- field fields name
-  case value of
-    String text
-      | Text.null (Text.strip text) -> Left (BlankValue (configKey name))
-      | otherwise -> Right (Nonblank (wrap text))
-    _ -> Left (WrongType (configKey name))
-
-listenPort :: Fields -> Either ConfigRefusal Port
-listenPort fields = do
-  number <- integer fields "port"
-  if number < 1 || number > 65535 then Left PortOutOfRange else Right (Port (fromInteger number))
-
-inputConfig :: Fields -> Either ConfigRefusal InputConfig
-inputConfig fields =
-  InputConfig
-    <$> positive Bytes fields "requestBytes"
-    <*> positive Bytes fields "compressedBytes"
-    <*> positive Bytes fields "unpackedBytes"
-    <*> positive FileCount fields "archiveFiles"
-    <*> positive Bytes fields "perFileBytes"
-    <*> positive Bytes fields "patchBytes"
-    <*> positive LineCount fields "changedLines"
-    <*> positive FileCount fields "changedFiles"
-
-runtimeConfig :: Fields -> Either ConfigRefusal RuntimeConfig
-runtimeConfig fields =
-  RuntimeConfig
-    <$> positive ReviewCount fields "concurrentReviews"
-    <*> positive ReviewCount fields "waitingReviews"
-    <*> positive ReviewCount fields "waitingReviewsPerUser"
-    <*> positive Microdollars fields "reviewCostMicrodollars"
-    <*> positive Tokens fields "startTokens"
-    <*> positive Bytes fields "toolOutputBytes"
-    <*> positive CallCount fields "modelCalls"
-    <*> positive Seconds fields "runningSeconds"
-    <*> nonblank Model fields "model"
-    <*> nonblank Provider fields "provider"
-    <*> nonblank ProviderUrl fields "providerUrl"
-    <*> nonblank PromptVersion fields "reviewerPromptVersion"
-
-evalConfig :: Fields -> Either ConfigRefusal EvalConfig
-evalConfig fields =
-  EvalConfig
-    <$> nonblank (CasesPath . Text.unpack) fields "casesPath"
-    <*> nonblank Model fields "matcherModel"
-    <*> nonblank PromptVersion fields "matcherPromptVersion"
-    <*> positive BugCount fields "minimumHits"
-    <*> natural AlarmCount fields "maximumFalseAlarms"
-    <*> positive LineCount fields "timedChangeLines"
-    <*> positive Seconds fields "targetMedianSeconds"
+instance FromJSON Config where
+  parseJSON value = flip (withObject "Config") value $ \fields -> do
+    case filter (`notElem` configKeys) (map Key.toString (KeyMap.keys fields)) of
+      [] -> pure ()
+      unknown -> fail ("unknown keys: " <> unwords unknown)
+    Config
+      <$> fields .: Key.fromString "host"
+      <*> fields .: Key.fromString "port"
+      <*> fields .: Key.fromString "dataDir"
+      <*> parseJSON value
+      <*> parseJSON value
+      <*> parseJSON value
 
 decodeConfig :: ByteString -> Either ConfigRefusal Config
-decodeConfig bytes = do
-  value <- either (const (Left MalformedYaml)) Right (Yaml.decodeEither' bytes)
-  fields <- case value of
-    Object object -> Right object
-    _ -> Left NotAnObject
-  traverse_ knownKey (KeyMap.keys fields)
-  Config
-    <$> nonblank Host fields "host"
-    <*> listenPort fields
-    <*> nonblank (DataDir . Text.unpack) fields "dataDir"
-    <*> inputConfig fields
-    <*> runtimeConfig fields
-    <*> evalConfig fields
+decodeConfig bytes = first (InvalidConfig . Text.pack . Yaml.prettyPrintParseException) (Yaml.decodeEither' bytes)

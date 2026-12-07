@@ -75,16 +75,30 @@ def FileLines (file : RegularFile) (lines : List SourceLine) : Prop :=
   let reconstructed : Prop := emptyFile ∨ terminated ∨ unterminated
   noEmbeddedNewline ∧ reconstructed
 
-/-<proposition>tar directories may have one trailing slash on their wire path-/
+/-<proposition>tar paths may start with ./ and directories may have one trailing slash-/
 def Entry.archivePath (entry : Entry) : Path :=
-  if entry.kind = .directory then (entry.path.dropSuffix "/").toString else entry.path
+  let path : Path := (entry.path.dropPrefix "./").toString
+  if entry.kind = .directory then (path.dropSuffix "/").toString else path
+
+/-<proposition>the ./ directory that tar -C dir . writes is the upload root, not an entry-/
+def Entry.isRoot (entry : Entry) : Bool :=
+  decide (entry.kind = .directory ∧ entry.archivePath ∈ ["", "."])
+
+/-<proposition>the upload root and any .git folder are skipped: not unpacked, not read, not counted-/
+def Entry.skipped (entry : Entry) : Bool :=
+  entry.isRoot || decide (".git" ∈ entry.archivePath.splitOn "/")
+
+/-<proposition>the entries that count, under their canonical paths-/
+def keptEntries (entries : List Entry) : List Entry :=
+  (entries.filter (fun entry => !entry.skipped)).map fun entry => {entry with path := entry.archivePath}
 
 /-<proposition>archive entries have unique safe paths with only directories as ancestors-/
 def ArchiveSafe (entries : List Entry) : Prop :=
-  let safe : Prop := ∀ entry ∈ entries, ValidPath entry.archivePath ∧ entry.kind ≠ .otherSpecial
-  let directories : Prop := ∀ parent ∈ entries, ∀ child ∈ entries,
+  let listed : List Entry := entries.filter (fun entry => !entry.skipped)
+  let safe : Prop := ∀ entry ∈ listed, ValidPath entry.archivePath ∧ entry.kind ≠ .otherSpecial
+  let directories : Prop := ∀ parent ∈ listed, ∀ child ∈ listed,
     child.archivePath.startsWith (parent.archivePath ++ "/") → parent.kind = .directory
-  let uniquePaths : Prop := (entries.map Entry.archivePath).Nodup
+  let uniquePaths : Prop := (listed.map Entry.archivePath).Nodup
   safe ∧ directories ∧ uniquePaths
 
 /-<proposition>unpack regular files and directories and let tools read only regular text-/
@@ -101,7 +115,7 @@ def UploadIndex (upload : Submission) (index : SourceIndex) : Prop :=
   let textCoverage : Prop := ∀ text, text ∈ index.textFiles ↔ indexedText text
   let uniqueTexts : Prop := (index.textFiles.map TextFile.path).Nodup
   let source : Prop := ∃ entries, upload.source = .sourceTarGz entries ∧
-    index.entries = entries.map fun entry => {entry with path := entry.archivePath}
+    index.entries = keptEntries entries
   let patch : Prop := upload.patch = .gitPatch index.changedFiles
   source ∧ patch ∧ uniqueTexts ∧ textCoverage
 
@@ -144,7 +158,7 @@ def WithinLimits (config : Config) (upload : Submission) : Prop :=
   let envelope : Prop := upload.requestBytes ≤ config.requestBytes.val ∧ upload.patchBytes ≤ config.patchBytes.val ∧
     upload.compressedBytes ≤ config.compressedBytes.val
   let archive : Prop := ∀ entries, upload.source = .sourceTarGz entries →
-    let sizes : List Bytes := entries.filterMap fun entry => match entry.kind with
+    let sizes : List Bytes := (keptEntries entries).filterMap fun entry => match entry.kind with
       | .regularFile file => some file.bytes.length
       | _ => none
     sizes.length ≤ config.archiveFiles.val ∧ sizes.sum ≤ config.unpackedBytes.val ∧ ∀ size ∈ sizes, size ≤ config.perFileBytes.val
@@ -157,7 +171,7 @@ def Admissible (config : Config) (upload : Submission) : Prop :=
   match upload.source, upload.patch with
   | .sourceTarGz entries, .gitPatch files =>
     let validSource : Prop := ArchiveSafe entries
-    let validPatch : Prop := ValidPatch entries files
+    let validPatch : Prop := ValidPatch (keptEntries entries) files
     let withinLimits : Prop := WithinLimits config upload
     validSource ∧ validPatch ∧ withinLimits
   | _, _ => False
