@@ -102,7 +102,9 @@ operatorResult promptDirectory config command = case command of
       (_, _, Left refusal) -> failure (show refusal)
       (Right secret, Right reviewerPrompt, Right matcherPrompt) -> do
         manager <- newTlsManager
-        evaluated <- evaluate manager secret config reviewerPrompt matcherPrompt
+        evaluated <- try (evaluate manager secret config reviewerPrompt matcherPrompt)
         case evaluated of
-          Left refusal -> failure (show refusal)
-          Right (output, goalsMet) -> (if goalsMet then ExitSuccess else ExitFailure 1) <$ ByteString.putStr output
+          Left (_ :: IOException) -> failure "the eval result cannot be saved in the data folder"
+          Right (Left refusal) -> failure (show refusal)
+          Right (Right (output, goalsMet)) ->
+            (if goalsMet then ExitSuccess else ExitFailure 1) <$ ByteString.putStr output
