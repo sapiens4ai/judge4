@@ -1,0 +1,80 @@
+title: haskell implementation format
+prompt: |-
+  * implement the judge server: write the bodies for the approved signatures in `src/` and `app/`
+  * the acceptance tests in `bdd.lean4/` are the judge of done; the spec and the brief are the contract
+  * prefer simple over clever
+  * follow the 12 rules below
+rules:
+  - number: 1
+    title: the signatures are fixed
+    instruction: |-
+      * every exported name keeps its approved type
+      * private helpers inside a module are allowed when a body would be hard to read without them
+      ! no new modules, no new exported names, no changed signature; if one seems needed, stop and ask with the smallest change
+  - number: 2
+    title: frozen inputs
+    instruction: |-
+      * read-only: `brief.md`, `spec.lean4/`, `bdd.lean4/` (tests, harness, mock provider, eval fixture), `prompts/`, `formats/`
+      ! if a test, the spec or the brief looks wrong, stop and report it; never edit it to make a test pass
+  - number: 3
+    title: agreed packages only
+    instruction: |-
+      * the packages already in `judge.cabal`
+      ! no other package; if one seems needed, stop and ask
+  - number: 4
+    title: build clean
+    instruction: |-
+      * `cabal build` with `-Wall` and zero warnings after every part
+      * a function of a later part has the body `undefined` until its part; that is the only use of `undefined`
+      ! no `error`, `head`, `fromJust` or other partial functions; no warning suppressed by a pragma or flag
+  - number: 5
+    title: errors are values
+    instruction: |-
+      * checks return `Either <Refusal>` or `Maybe`, as the signatures say
+      * IO exceptions are caught at the edge that causes them (file, network, archive, process) and become the spec's refusal or failure code
+      ! no exception used for control flow; nothing escapes a request handler or a worker
+  - number: 6
+    title: pure core, io at the edges
+    instruction: |-
+      * decisions stay in the pure functions the signatures name; io code calls them and acts on the result
+      * one plain `Server` value is passed explicitly
+      ! no monad transformer stack, no type class with one instance, no global mutable state
+  - number: 7
+    title: secrets
+    instruction: |-
+      * an api key secret and the provider key are used only by the functions that hash or send them
+      * the provider key comes only from `JUDGE_PROVIDER_KEY`
+      * `keys.json` stores only the sha-256 hash of a secret
+      ! no secret in any output, error body, stored file or exception text
+      ! no logging; the brief defines none
+  - number: 8
+    title: no real provider
+    instruction: |-
+      * every run uses the mock provider through `lake exe bdd`
+      ! never call openrouter, never run `judge eval` against a real provider, never read `.env` files
+  - number: 9
+    title: no comments
+    instruction: |-
+      ! no comments of any kind; names carry the meaning
+  - number: 10
+    title: work in parts
+    instruction: |-
+      * the human asks for one part at a time; do only that part and stop
+      * part 1: Config, Keys, app/Main.hs (config, prompts, `keys create`, `keys revoke`)
+      * part 2: Patch, Input
+      * part 3: Storage, Api (submit, queue, status, result, restart recovery, sigterm)
+      * part 4: Report, Runtime, Worker (provider loop, tools, limits, report checks)
+      * part 5: Eval
+      * line limits per module are set after part 1 from the measured result
+  - number: 11
+    title: tests in every part
+    instruction: |-
+      * from part 3 on, run `lake exe bdd <path of the built judge>` at the end of the part
+      * report which flows, invariants and table rows pass, and why each failing one fails
+      ! do not chase tests that belong to a later part
+  - number: 12
+    title: done means
+    instruction: |-
+      * no `undefined` left; `cabal build` clean and `lake exe bdd` passes every flow, invariant, cross-run check and table row
+      * the uncovered rule list printed by `lake exe bdd` is unchanged
+      * report line counts per module and every point where the spec or the brief left a choice open
