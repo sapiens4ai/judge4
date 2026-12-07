@@ -159,13 +159,13 @@ runCase manager key config reviewer matcher repository benchmarkCase = do
   case uploaded of
     Left refusal -> pure (Left refusal)
     Right upload@(Upload _ (PatchText patch)) -> do
-      (usage, result) <- reviewUpload manager key config reviewer upload
+      (usage, result) <- reviewUpload manager key config reviewer Nothing (Just upload)
       let report = either (const Nothing) Just result
           calls = usage.callsIncludingRetries
           cost = Microdollars (sum [amount | Microdollars amount <- reportedCharges calls])
           changedFiles = either (const []) id (decodePatch patch)
           changed = LineCount (sum [count | LineCount count <- map patchFileChangedLines changedFiles])
-          normal = null [() | FailedAttempt ProviderError _ <- calls]
+          normal = null [() | FailedAttempt failure _ <- calls, failure `elem` [ProviderError, RejectedByProvider]]
       savedMatches <- case (benchmarkCase.kind, report) of
         (Bug mechanism, Just saved) -> traverse (matcherRecords manager key config matcher mechanism) saved.findings
         _ -> pure []

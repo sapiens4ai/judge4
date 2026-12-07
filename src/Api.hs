@@ -205,6 +205,9 @@ requestContract server request respond = do
   let json = [(hContentType, Char8.pack "application/json")]
   respond (responseLBS (responseStatus response) json (Lazy.fromStrict (encodeResponse response)))
 
+queuedId :: Review 'Storage.Queued -> ReviewId
+queuedId (QueuedReview metadata) = metadata.reviewId
+
 runWorker :: Server -> IO ()
 runWorker server = forever $ do
   queued <- Storage.dequeue server.queue
@@ -214,8 +217,8 @@ runWorker server = forever $ do
   outcome <- try $ do
     Storage.statusChange dataDir running
     upload <- Storage.readUpload dataDir running
-    let review = fmap snd . reviewUpload server.manager server.providerKey server.config server.reviewerPrompt
-    result <- maybe (pure (Left UploadUnreadable)) review upload
+    let reviewId = Just (queuedId queued)
+    result <- snd <$> reviewUpload server.manager server.providerKey server.config server.reviewerPrompt reviewId upload
     ended <- epochNow
     either (Storage.statusChange dataDir . (\code -> Storage.failReview ended code running))
       (Storage.statusChange dataDir . (\report -> Storage.completeReview ended report running)) result

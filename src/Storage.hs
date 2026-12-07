@@ -126,6 +126,7 @@ failureMessage code = PublicMessage . Text.pack $ case code of
   CostLimit -> "the review needed another model call after reaching its cost limit"
   CallLimit -> "the review needed another model call after reaching its call limit"
   TimeLimit -> "the review reached its running time limit"
+  ProviderRejected -> "the model provider rejected the request"
 
 encodeReport :: Report -> ByteString
 encodeReport = Lazy.toStrict . encode

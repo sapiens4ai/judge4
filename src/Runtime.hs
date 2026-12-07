@@ -39,7 +39,7 @@ import Network.HTTP.Client
   ( HttpException, Manager, Request (..), RequestBody (..), httpLbs, parseRequest, responseBody, responseStatus
   , responseTimeoutNone
   )
-import Network.HTTP.Types (hContentType, methodPost, statusIsSuccessful)
+import Network.HTTP.Types (Status, hContentType, methodPost, statusCode, statusIsSuccessful)
 import Patch (Change, LineNumber (..), Path (..), PatchFile (..), SourceLine (..), changeNewPath, changeOldPath)
 import Report (Finding, reviewsFile)
 
@@ -71,7 +71,7 @@ data Tool = ReadLines Path LineNumber LineNumber | Grep SearchPattern | ListFile
 data ToolRefusal = UnknownTool | MalformedArguments | UnreadableFile | InvalidRange | NotADirectory
   deriving (Eq, Show, Generic)
 
-data AttemptError = ProviderError | UnparseableReply deriving (Eq, Show)
+data AttemptError = ProviderError | UnparseableReply | RejectedByProvider deriving (Eq, Show)
 
 data CallResult
   = Returned (Maybe Microdollars) ModelReply | FailedAttempt AttemptError (Maybe Microdollars) | InterruptedAtDeadline
@@ -83,7 +83,8 @@ data Usage = Usage
   }
   deriving (Eq, Show)
 
-data FailureCode = ServerRestarted | UploadUnreadable | MissingUsage | CostLimit | CallLimit | TimeLimit
+data FailureCode
+  = ServerRestarted | UploadUnreadable | MissingUsage | CostLimit | CallLimit | TimeLimit | ProviderRejected
   deriving (Eq, Show, Generic)
 
 failureWire :: Options
@@ -305,28 +306,32 @@ decodeReply bytes = case decodeStrict bytes of
     let cost = parseMaybe replyCost reply
      in maybe (FailedAttempt UnparseableReply cost) (Returned cost) (parseMaybe modelReply reply)
 
-exchange :: Manager -> Either AttemptError Request -> IO (Either (AttemptError, Maybe Microdollars) ByteString)
-exchange _ (Left failure) = pure (Left (failure, Nothing))
+exchange
+  :: Manager -> Either AttemptError Request -> IO (Maybe Status, Either (AttemptError, Maybe Microdollars) ByteString)
+exchange _ (Left failure) = pure (Nothing, Left (failure, Nothing))
 exchange manager (Right request) = do
   replied <- try (httpLbs request manager)
   pure $ case replied of
-    Left (_ :: HttpException) -> Left (ProviderError, Nothing)
+    Left (_ :: HttpException) -> (Nothing, Left (ProviderError, Nothing))
     Right response
-      | statusIsSuccessful (responseStatus response) -> Right body
-      | otherwise -> Left (ProviderError, decodeStrict body >>= parseMaybe replyCost)
+      | statusIsSuccessful status -> (Just status, Right body)
+      | statusCode status `elem` [400 .. 404] -> (Just status, Left (RejectedByProvider, cost))
+      | otherwise -> (Just status, Left (ProviderError, cost))
       where
+        status = responseStatus response
         body = Lazy.toStrict (responseBody response)
+        cost = decodeStrict body >>= parseMaybe replyCost
 
-callModel :: Manager -> Secret -> RuntimeConfig -> Prompt -> [ModelMessage] -> IO CallResult
+callModel :: Manager -> Secret -> RuntimeConfig -> Prompt -> [ModelMessage] -> IO (Maybe Status, CallResult)
 callModel manager key config prompt messages =
-  either (uncurry FailedAttempt) decodeReply <$> exchange manager (providerRequest config key prompt messages)
+  fmap (either (uncurry FailedAttempt) decodeReply) <$> exchange manager (providerRequest config key prompt messages)
 
 chatCompletion
   :: Manager -> Secret -> RuntimeConfig -> Model -> Prompt -> Text -> IO (Maybe Microdollars, Either AttemptError Text)
 chatCompletion manager key config model (Prompt prompt) text = do
   let message role content = object [field "role" .= (role :: String), field "content" .= content]
       messages = [message "system" prompt, message "user" text]
-  exchanged <- exchange manager (completionRequest config key model [field "messages" .= messages])
+  exchanged <- snd <$> exchange manager (completionRequest config key model [field "messages" .= messages])
   pure $ case exchanged of
     Left (failure, cost) -> (cost, Left failure)
     Right bytes ->
@@ -340,12 +345,15 @@ reportedCharges = mapMaybe $ \result -> case result of
   FailedAttempt _ cost -> cost
   InterruptedAtDeadline -> Nothing
 
+rejected :: [CallResult] -> Bool
+rejected calls = not (null [() | FailedAttempt RejectedByProvider _ <- calls])
+
 spent :: [CallResult] -> Microdollars
 spent calls = Microdollars (sum [amount | Microdollars amount <- reportedCharges calls])
 
 callBudgetAllows :: RuntimeConfig -> [CallResult] -> Bool
 callBudgetAllows config calls =
-  null [() | Returned Nothing _ <- calls] && InterruptedAtDeadline `notElem` calls
+  null [() | Returned Nothing _ <- calls] && InterruptedAtDeadline `notElem` calls && not (rejected calls)
     && spent calls < positiveValue config.reviewCostMicrodollars && genericLength calls < callLimit
   where
     CallCount callLimit = positiveValue config.modelCalls
@@ -354,6 +362,7 @@ workerFailure :: RuntimeConfig -> Usage -> Bool -> Maybe FailureCode
 workerFailure config usage needsAnotherCall
   | usage.elapsedRunningSeconds >= positiveValue config.runningSeconds = Just TimeLimit
   | not (null [() | Returned Nothing _ <- calls]) = Just MissingUsage
+  | rejected calls = Just ProviderRejected
   | needsAnotherCall && spent calls >= positiveValue config.reviewCostMicrodollars = Just CostLimit
   | needsAnotherCall && not (callBudgetAllows config calls) = Just CallLimit
   | otherwise = Nothing
