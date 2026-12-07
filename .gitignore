@@ -1,2 +1,4 @@
 /.lake/
 dist-newstyle/
+/data/
+.env

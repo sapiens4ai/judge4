@@ -91,7 +91,8 @@ every bug.
 - Error codes: `unauthorized`, `not_found`, `conflict`, `queue_full`,
   `invalid_input`, `input_over_limit`, `server_restarted`, `missing_usage`, `cost_limit`,
   `call_limit`, `time_limit`, `upload_unreadable` (a stored upload that cannot be decoded when
-  its review starts).
+  its review starts), `provider_rejected` (the provider refused the request in a way a retry cannot
+  fix: HTTP 400, 401, 402, 403 or 404).
 - Report JSON: `outcome`, `findings`, `dropped_findings`. A finding has `file`, `lines`
   (`start`, `end`), `title`, `description` and `evidence` (`references`, `causal_path`,
   `missing_safeguard`). A dropped finding has `finding`, `reference` and `reason`
@@ -106,6 +107,10 @@ every bug.
   finishing running reviews;
   `judge --config FILE keys create USER` prints `{"key": "judge_sk_…"}`;
   `judge --config FILE keys revoke ID`; `judge --config FILE eval` prints the eval result as JSON.
+- Log: `serve` writes one line per event to stderr, each starting with the UTC time and the review
+  id: review started; model call ended (call number, HTTP status, cost); retry (wait in seconds);
+  review ended (status, outcome or error code, calls, cost, running seconds). No code, patch,
+  finding text, prompt or key is ever logged.
 - Data folder: `keys.json`, an object keyed by key id with `owner`, `revoked` and
   `sha256OfSecret` (lowercase hex); `reviews/ID/` with `metadata.json`, `status.json`, and
   `report.json` or `error.json`. `metadata.json` holds `id`, `owner`, `createdAtMs`,
@@ -170,6 +175,8 @@ Rules:
 - The running-time limit is a hard stop: at the limit the running call is interrupted and the
   review fails with the reason.
 - If the provider returns no usage for a call, the review fails.
+- A provider refusal that a retry cannot fix (HTTP 400, 401, 402, 403, 404) fails the review at once
+  with `provider_rejected`. Other provider errors (429, 5xx, network) are retried.
 
 Defaults (server config):
 - Concurrent reviews: 8. Queue length: 32 waiting reviews, running ones not counted; a full queue

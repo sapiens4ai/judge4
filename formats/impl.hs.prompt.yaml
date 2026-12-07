@@ -46,7 +46,7 @@ rules:
       * the provider key comes only from `JUDGE_PROVIDER_KEY`
       * `keys.json` stores only the sha-256 hash of a secret
       ! no secret in any output, error body, stored file or exception text
-      ! no logging; the brief defines none
+      ! no logging beyond the log lines the brief defines
   - number: 8
     title: no real provider
     instruction: |-

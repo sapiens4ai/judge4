@@ -78,7 +78,7 @@ structure ToolObservation where
   outputBytes : Bytes
 
 inductive AttemptError where
-  | providerError | unparseableReply
+  | providerError | unparseableReply | providerRejected
   deriving DecidableEq
 
 inductive CallResult where
@@ -106,7 +106,7 @@ structure Usage where
   elapsedRunningSeconds : Seconds
 
 inductive FailureCode where
-  | server_restarted | upload_unreadable | missing_usage | cost_limit | call_limit | time_limit
+  | server_restarted | upload_unreadable | missing_usage | cost_limit | call_limit | time_limit | provider_rejected
   deriving DecidableEq
 
 /-<proposition>admit only when both waiting limits have room-/
@@ -175,7 +175,8 @@ def ReportedCharges (calls : List ModelCall) (charges : List Microdollars) : Pro
 
 /-<proposition>another attempt requires remaining budget and no previous hard stop-/
 def CallBudgetAllows (config : Config) (priorCalls : List ModelCall) : Prop :=
-  let canFollow : ModelCall → Prop := fun call => call.result ≠ .returned none ∧ call.result ≠ .interruptedAtDeadline
+  let canFollow : ModelCall → Prop := fun call => call.result ≠ .returned none ∧ call.result ≠ .interruptedAtDeadline ∧
+    ¬ (call.result matches .failedAttempt .providerRejected _)
   let priorResults : Prop := ∀ call ∈ priorCalls, canFollow call
   let withinCost : Prop := ∃ charges, ReportedCharges priorCalls charges ∧ charges.sum < config.reviewCostMicrodollars.val
   let withinCount : Prop := priorCalls.length < config.modelCalls.val
@@ -208,7 +209,7 @@ def CallHistory (config : Config) (index : SourceIndex) (usage : Usage) : Prop :
   let withinTime : Prop := usage.elapsedRunningSeconds ≤ deadline
   ordered ∧ admitted ∧ valid ∧ startsReview ∧ retries ∧ withinTime
 
-/-<proposition>time and missing usage stop the worker and other limits apply only to a needed call-/
+/-<proposition>time missing usage and a provider rejection stop the worker; other limits apply only to a needed call-/
 def WorkerFailure (config : Config) (usage : Usage) (needsAnotherCall : Bool) (failure : Option FailureCode) : Prop :=
   let calls : List ModelCall := usage.callsIncludingRetries
   let atCostLimit : Prop := ∃ charges, ReportedCharges calls charges ∧ config.reviewCostMicrodollars.val ≤ charges.sum
@@ -219,6 +220,8 @@ def WorkerFailure (config : Config) (usage : Usage) (needsAnotherCall : Bool) (f
   let budgetDecision : Prop := costFailure ∨ countFailure ∨ canContinue
   if config.runningSeconds.val ≤ usage.elapsedRunningSeconds then failure = some .time_limit
   else if calls.any (fun call => call.result == .returned none) then failure = some .missing_usage
+  else if calls.any (fun call => call.result matches .failedAttempt .providerRejected _) then
+    failure = some .provider_rejected
   else if needsAnotherCall then budgetDecision
   else failure = none
 

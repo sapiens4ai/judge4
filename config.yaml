@@ -1,0 +1,33 @@
+host: 127.0.0.1
+port: 8080
+dataDir: data
+
+requestBytes: 26214400
+compressedBytes: 20971520
+unpackedBytes: 209715200
+archiveFiles: 10000
+perFileBytes: 2097152
+patchBytes: 524288
+changedLines: 3000
+changedFiles: 100
+
+concurrentReviews: 8
+waitingReviews: 32
+waitingReviewsPerUser: 4
+reviewCostMicrodollars: 5000000
+startTokens: 200000
+toolOutputBytes: 40960
+modelCalls: 40
+runningSeconds: 600
+model: anthropic/claude-opus-5.5
+provider: google-vertex
+providerUrl: https://openrouter.ai/api
+reviewerPromptVersion: "1"
+
+casesPath: eval/cases.yaml
+matcherModel: google/gemini-4-hydrogen
+matcherPromptVersion: "1"
+minimumHits: 13
+maximumFalseAlarms: 1
+timedChangeLines: 300
+targetMedianSeconds: 120
