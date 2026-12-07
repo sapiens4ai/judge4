@@ -5,7 +5,7 @@ import Config
   , Microdollars (..), ReviewCount (..), RuntimeConfig (..), Seconds (..), nonblankValue, positiveValue
   )
 import Control.Exception (IOException, try)
-import Control.Monad (unless)
+import Control.Monad (unless, (<$!>))
 import Data.Aeson
   ( FromJSON (..), Options (..), ToJSON (..), Value (..), camelTo2, decodeStrict, defaultOptions, encode
   , genericParseJSON, genericToJSON, object, withObject, (.:), (.=)
@@ -19,7 +19,7 @@ import qualified Data.ByteString as ByteString
 import qualified Data.ByteString.Lazy as Lazy
 import Data.Char (isHexDigit, toLower)
 import Data.List (genericLength, sort)
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as Text
@@ -248,7 +248,11 @@ evaluate manager key config reviewer matcher = do
   stored <- try (ByteString.readFile casesFile)
   case first (\(_ :: IOException) -> UnreadableCases) stored >>= benchmark casesPath of
     Left refusal -> pure (Left refusal)
-    Right (repository, cases) -> runAll repository cases >>= traverse (finish started)
+    Right (repository, cases) -> do
+      failures <- traverse (\item -> either Just (const Nothing) <$!> caseUpload repository item.commit) cases
+      case catMaybes failures of
+        refusal : _ -> pure (Left refusal)
+        [] -> runAll repository cases >>= traverse (finish started)
   where
     runAll _ [] = pure (Right [])
     runAll repository (benchmarkCase : rest) = do
